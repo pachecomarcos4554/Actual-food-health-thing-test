@@ -342,11 +342,18 @@
 
         <!-- Photo Panel -->
         <div id="panel-photo" class="mode-panel hidden space-y-2.5">
-          <label class="flex flex-col items-center justify-center p-3.5 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl cursor-pointer hover:border-emerald-500 transition">
-            <svg class="w-6 h-6 text-slate-400 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3"/></svg>
-            <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Tap to snap or attach meal photo</span>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-take-photo" type="button" class="flex flex-col items-center justify-center p-3.5 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl cursor-pointer hover:border-emerald-500 transition">
+              <svg class="w-6 h-6 text-slate-400 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3"/></svg>
+              <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Take a Picture</span>
+            </button>
             <input id="photo-input" type="file" accept="image/*" capture="environment" class="hidden" />
-          </label>
+            <label class="flex flex-col items-center justify-center p-3.5 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl cursor-pointer hover:border-emerald-500 transition">
+              <svg class="w-6 h-6 text-slate-400 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 21"/></svg>
+              <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">Choose from Gallery</span>
+              <input id="gallery-input" type="file" accept="image/*" class="hidden" />
+            </label>
+          </div>
           <img id="photo-preview" alt="Meal preview" class="hidden w-full max-h-44 object-cover rounded-xl border border-slate-200 dark:border-slate-700" />
           <p id="photo-status" class="text-xs text-slate-500 text-center"></p>
 
@@ -554,6 +561,15 @@
         </label>
       </div>
       <button id="goals-save-btn" type="button" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition">Save Goals</button>
+    </div>
+  </div>
+
+  <!-- Live Camera Capture Modal -->
+  <div id="camera-modal" class="fixed inset-0 z-50 hidden bg-black/90 flex flex-col items-center justify-center p-4 gap-3" role="dialog" aria-modal="true" aria-label="Camera">
+    <video id="camera-video" autoplay playsinline class="w-full max-w-md rounded-2xl bg-black object-cover max-h-[70vh]"></video>
+    <div class="flex items-center gap-3">
+      <button id="camera-cancel-btn" type="button" class="px-5 py-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-sm font-semibold transition">Cancel</button>
+      <button id="camera-snap-btn" type="button" class="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition">Snap Photo</button>
     </div>
   </div>
 
@@ -1194,7 +1210,7 @@
       showToast(`Applied AI scan: ${data.name || 'Scanned Meal'}`);
     }
 
-    document.getElementById('photo-input').addEventListener('change', async (e) => {
+    async function handleSelectedPhoto(e) {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
       try {
@@ -1209,6 +1225,58 @@
       } catch (err) {
         showToast('Could not read photo');
       }
+    }
+
+    document.getElementById('photo-input').addEventListener('change', handleSelectedPhoto);
+    document.getElementById('gallery-input').addEventListener('change', handleSelectedPhoto);
+
+    let activeCameraStream = null;
+    const cameraModal = document.getElementById('camera-modal');
+    const cameraVideo = document.getElementById('camera-video');
+
+    function stopCameraStream() {
+      if (activeCameraStream) {
+        activeCameraStream.getTracks().forEach((t) => t.stop());
+        activeCameraStream = null;
+      }
+      cameraVideo.srcObject = null;
+      cameraModal.classList.add('hidden');
+    }
+
+    document.getElementById('btn-take-photo').addEventListener('click', async () => {
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          activeCameraStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false
+          });
+          cameraVideo.srcObject = activeCameraStream;
+          cameraModal.classList.remove('hidden');
+          return;
+        } catch (err) {
+          // Fall back to file input if permission denied or unavailable
+        }
+      }
+      document.getElementById('photo-input').click();
+    });
+
+    document.getElementById('camera-cancel-btn').addEventListener('click', stopCameraStream);
+
+    document.getElementById('camera-snap-btn').addEventListener('click', () => {
+      if (!cameraVideo.videoWidth || !cameraVideo.videoHeight) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = cameraVideo.videoWidth;
+      canvas.height = cameraVideo.videoHeight;
+      canvas.getContext('2d').drawImage(cameraVideo, 0, 0, canvas.width, canvas.height);
+      attachedPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      const preview = document.getElementById('photo-preview');
+      preview.src = attachedPhotoDataUrl;
+      preview.classList.remove('hidden');
+      document.getElementById('photo-status').textContent = 'Ready: Camera photo — tap Scan Photo or paste JSON.';
+      if (!document.getElementById('log-name').value) {
+        document.getElementById('log-name').value = 'Camera Meal';
+      }
+      stopCameraStream();
     });
 
     document.getElementById('btn-copy-scan-prompt').addEventListener('click', () => {
